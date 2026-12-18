@@ -1,11 +1,11 @@
 # Exam Section & Room Assignment Engine (`Roomalloc`)
 ## Technical Documentation, Complexity Derivations & Empirical Verification
 
-> **Document Purpose:** This document provides the complete technical specification for every data structure and algorithm in the `Roomalloc` C11 engine (`ExamEngine`). Every section pairs formal mathematical definitions, step-by-step execution logic, and asymptotic derivations ($\mathcal{O}, \Theta, \Omega$) with verified benchmark data and plain-language **Layman Notes** for quick comprehension. Every module is explicitly mapped to the **ITE 14 Analytic Grading Rubric (CO2: 75%, CO3: 25%)**.
+> **Document Purpose:** This document provides the complete technical specification for every data structure and algorithm in the `Roomalloc` C11 engine (`ExamEngine`). Every section pairs formal mathematical definitions, step-by-step execution logic, and asymptotic derivations ($\mathcal{O}, \Theta, \Omega$) with verified benchmark data and plain-language **Layman Notes** for quick comprehension.
 
 ---
 
-## 1. Foundations: Asymptotic Notation, Architecture & Rubric Alignment
+## 1. Foundations: Asymptotic Notation & Modular Architecture
 
 ### 1.1 Asymptotic Notation
 
@@ -18,7 +18,7 @@ Asymptotic notation characterizes how an algorithm's runtime or memory scales as
 - **Big-Theta, $\Theta(g(n))$ — Asymptotic Tight Bound:** $f(n) \in \Theta(g(n))$ if $f(n) \in \mathcal{O}(g(n))$ and $f(n) \in \Omega(g(n))$.
   > **Layman Note:** The *exact growth rate* — both the ceiling and the floor match.
 
-### 1.2 Opaque Modular Architecture (Rubric Criterion 6 — CO2 5% / CO3 5% / PO3)
+### 1.2 Opaque Modular Architecture
 
 The codebase enforces strict **information hiding** via an opaque handle (`typedef struct ExamEngine ExamEngine;`) declared in `include/engine.h`. Client drivers (`app/main.c`, `app/bench.c`) never access internal arrays, hash slots, or flags directly; all mutations flow through the public API so invariants (`is_sorted_by_seats`, hash index synchronization, and memory lifecycle) remain guaranteed.
 
@@ -32,21 +32,20 @@ The codebase enforces strict **information hiding** via an opaque handle (`typed
 | `RoomPlan` | `include/engine.h` | Fixed output container holding up to `MAX_ROOM_SECTIONS` (32) assigned sections, `room_capacity`, `seats_used`, `seats_wasted`, and `total_score`. | Populated by Greedy or Meet-in-the-Middle Divide-and-Conquer allocators. |
 | `CmpCtx` | `include/engine.h` | Instrumentation struct tracking `comparisons`, `swaps`, `probes`, `aux_bytes`, and high-resolution `elapsed_ms` (QPC on Windows / C11 `timespec_get` on POSIX). | Passed to every public API call for reproducible empirical verification. |
 
-### 1.3 Rubric Criterion Mapping
+### 1.3 Module Overview
 
-| Rubric Criterion | Weight | CO / PO | Primary Source Files |
-|---|---|---|---|
-| 1. Searching & Runtime Decision Framework | 20 pts | CO2 / PO1, PO2 | `core/search.c`, `app/bench.c` |
-| 2. Sorting Implementations & Empirical Instrumentation | 20 pts | CO2 / PO2 | `core/sort.c`, `app/bench.c` |
-| 3. Hashing & Load-Factor Evaluation | 15 pts | CO2 / PO2 | `core/hash.c`, `core/engine.c`, `app/bench.c` |
-| 4. Divide-and-Conquer vs. Greedy Comparative Analysis | 15 pts | CO2 / PO1, PO2 | `core/allocator.c`, `app/bench.c` |
-| 5. Asymptotic Derivations & Theoretical-Empirical Alignment | 20 pts | CO3 / PO1 | This document + `app/bench.c` growth curves |
-| 6. Modular Architecture, Technical Report & Oral Defense | 10 pts | CO2, CO3 / PO3 | `include/engine.h`, `app/main.c`, `README.md`, slide deck |
+| Module | Primary Source Files | Core Scope |
+|---|---|---|
+| Searching & Runtime Decision Framework | `core/search.c`, `app/bench.c` | Linear, Iterative/Recursive Binary Search, and adaptive `search_decide` |
+| Sorting & Empirical Instrumentation | `core/sort.c`, `app/bench.c` | Insertion, Recursive/Iterative Merge, Floyd Heap, and Introsort Quick Sort |
+| Hashing & Load-Factor Evaluation | `core/hash.c`, `core/engine.c`, `app/bench.c` | Compact 16-byte slots, Double Hashing vs. Linear Probing, tombstones |
+| Divide-and-Conquer vs. Greedy Allocation | `core/allocator.c`, `app/bench.c` | In-place Greedy vs. Dominance-Pruned Meet-in-the-Middle 0/1 Knapsack |
+| Complexity Derivations & Empirical Alignment | This document + `app/bench.c` | Formal $\mathcal{O}, \Theta, \Omega$ derivations and multi-$n$ growth curves |
+| Modular Architecture & Interactive Console | `include/engine.h`, `app/main.c`, `README.md` | Opaque encapsulation, CRUD console, custom generator, CSV import/export |
 
 ---
 
 ## 2. Searching & Runtime Decision Framework (`core/search.c`)
-*Rubric Criterion 1 — 20 pts (CO2 / PO1, PO2)*
 
 The search module locates the first `ExamSection` whose `seat_count` falls within the closed interval $[\text{target} - \text{tolerance},\; \text{target} + \text{tolerance}]$. Overflow-safe 32-bit bounds prevent `uint16_t` underflow/overflow.
 
@@ -74,12 +73,12 @@ The search module locates the first `ExamSection` whose `seat_count` falls withi
 3. Compute overflow-safe midpoint $\text{mid} = \text{lo} + (\text{hi} - \text{lo}) / 2$. If `sections[mid].seat_count < lo_seat`, narrow to $[\text{mid} + 1, \text{hi})$; else narrow to $[\text{lo}, \text{mid})$.
 4. Upon convergence ($\text{lo} = \text{hi}$), verify $\text{lo} < \text{count}$ and `sections[lo].seat_count <= hi_seat`. Return `lo` or `-1`.
 
-**Recurrence & CO2 Iterative vs. Recursive Trade-off:**
+**Recurrence & Iterative vs. Recursive Trade-off:**
 $$T(n) = T(n/2) + \Theta(1) \implies T(n) = \Theta(\log_2 n)$$
 
 - **Iterative (`engine_search_binary`):** $\mathcal{O}(1)$ auxiliary space, zero call-frame overhead.
 - **Recursive (`engine_search_binary_recursive`):** $\mathcal{O}(\log n)$ call-stack space, identical comparison count (`11.78` avg comps over 20,000 queries at $n = 2000$: **1.3210 ms** iterative vs. **1.3393 ms** recursive).
-- **CO2 Justification:** Iterative Binary Search is preferred in production because it eliminates recursion stack frames while matching recursive readability and exact comparison counts.
+- **Engineering Justification:** Iterative Binary Search is preferred in production because it eliminates recursion stack frames while matching recursive readability and exact comparison counts.
 
 ### 2.3 Calibrated Runtime Decision Framework (`search_decide`)
 
@@ -114,7 +113,6 @@ At $q = 30$, adaptive mode immediately cuts comparisons by **31.4%** (`23,805` v
 ---
 
 ## 3. Sorting Algorithms & Empirical Instrumentation (`core/sort.c`)
-*Rubric Criterion 2 — 20 pts (CO2 / PO2)*
 
 All five sorting variants order `eng->sections` lexicographically by `(seat_count ASC, course_id ASC)`. Upon completion, `engine_sort_sections` sets `is_sorted_by_seats = true` and runs `ht_sync_indices` in $\mathcal{O}(n)$ average time to keep hash table indices synchronized.
 
@@ -130,7 +128,7 @@ Allocates one auxiliary buffer of size $n \times \text{sizeof(ExamSection)}$ (ze
 
 - **Recurrence (Master Theorem Case 2, $a=2, b=2, d=1$):**
   $$T(n) = 2T(n/2) + \Theta(n) \implies T(n) = \Theta(n \log_2 n) \quad \text{(best, average, worst)}$$
-- **CO2 Iterative vs. Recursive Trade-off:** Both execute ~42,824–42,850 comparisons and allocate 144,000 bytes at $n = 4000$, but `SORT_MERGE_ITER` uses **$\mathcal{O}(1)$ stack space** (vs. $\mathcal{O}(\log n)$) and runs slightly faster on random data (`0.2399 ms` vs. `0.2592 ms`).
+- **Iterative vs. Recursive Trade-off:** Both execute ~42,824–42,850 comparisons and allocate 144,000 bytes at $n = 4000$, but `SORT_MERGE_ITER` uses **$\mathcal{O}(1)$ stack space** (vs. $\mathcal{O}(\log n)$) and runs slightly faster on random data (`0.2399 ms` vs. `0.2592 ms`).
 
 ### 3.3 Floyd's Bottom-Up Heap Sort (`SORT_HEAP`)
 Phase 1 builds a max-heap in $\mathcal{O}(n)$ via hole-shifting `sift_down_hole`. Phase 2 extracts the maximum to the tail and uses **Floyd's bounce-free sift-down** (`sift_down_floyd`): sinks the hole straight to a leaf using only **1 comparison per level** (choosing the larger child), then sifts the displaced element up (typically 1–2 levels).
@@ -164,7 +162,7 @@ Combines **Median-of-Three** pivot selection, two-way Hoare-style partitioning, 
 | HeapFloyd | Reverse | 46,972 | 42,998 | 0 | 0.2031 | YES |
 | QuickIntro | Reverse | 60,922 | 6,986 | 0 | 0.0903 | YES |
 
-### 3.6 Multi-$n$ Growth-Curve Alignment (Rubric Criterion 5 — CO3 20%)
+### 3.6 Multi-$n$ Growth-Curve Alignment
 
 Reconciling measured random-input comparisons against theoretical references ($\frac{1}{4}n^2$ for Insertion Sort; $n \log_2 n$ for $\Theta(n \log n)$ sorts) yields flat asymptotic ratios across an 8x increase in $n$:
 
@@ -179,7 +177,6 @@ Reconciling measured random-input comparisons against theoretical references ($\
 ---
 
 ## 4. Open-Addressing Hash Table & Load-Factor Evaluation (`core/hash.c`)
-*Rubric Criterion 3 — 15 pts (CO2 / PO2)*
 
 **Formal Definition:** A power-of-two table of size $m$ mapping 32-bit `course_id` keys via the Murmur3 32-bit avalanche finalizer $h(k)$, storing compact 16-byte `HashSlot` records (`array_idx`, `course_id`, `state`), resolving collisions via selectable **Linear Probing** or **Double Hashing**, and handling deletions via **lazy tombstones** (`SLOT_TOMBSTONE`).
 
@@ -205,12 +202,11 @@ Reconciling measured random-input comparisons against theoretical references ($\
 | 0.80 | 2.92 | 10.48 (12.98) | 11.08 | 1.99 | 5.07 (5.00) | 4.79 | YES |
 | 0.90 | 6.02 | **74.75** (50.40) | 76.74 | **2.58** | **10.12** (9.99) | **9.77** | YES |
 
-**CO2/CO3 Conclusion:** At $\alpha = 0.90$, Double Hashing cuts unsuccessful lookup probes by **7.4x** (`10.12` vs `74.75`), closely tracking the theoretical $\frac{1}{1-\alpha} = 9.99$, while preserving 100% probe-chain integrity after 10% tombstone deletions.
+**Empirical Conclusion:** At $\alpha = 0.90$, Double Hashing cuts unsuccessful lookup probes by **7.4x** (`10.12` vs `74.75`), closely tracking the theoretical $\frac{1}{1-\alpha} = 9.99$, while preserving 100% probe-chain integrity after 10% tombstone deletions.
 
 ---
 
 ## 5. Room Allocation: Greedy vs. Divide-and-Conquer (`core/allocator.c`)
-*Rubric Criterion 4 — 15 pts (CO2 / PO1, PO2)*
 
 **Constrained Subproblem (0/1 Knapsack / Subset-Sum with Tie-Breaking):** Given $n$ candidate exam sections in a target `timeslot_id` and a room of capacity $C$, choose a subset of sections (up to 32) maximizing `seats_used` $\le C$ (minimizing wasted seats $C - \text{seats\_used}$), breaking ties by highest `total_score` (`priority_score`).
 

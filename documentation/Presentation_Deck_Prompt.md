@@ -1,5 +1,5 @@
 # ITE 14 Course Project — Presentation Slide Deck Outline (`Roomalloc`)
-*15–20 Minute Oral Defense | 14 Slides | Aligned to CO2 (75%) & CO3 (25%) Analytic Grading Rubric*
+*15–20 Minute Oral Defense | 14 Slides*
 
 > **Instructions for Slide Generation:** Create a clean, modern 16:9 academic engineering presentation using a Deep Navy (`#0F172A`), Royal Blue (`#1E3A8A`), Sky Accent (`#0284C7`), Emerald (`#10B981`), and Light Slate (`#F8FAFC`) palette. Include crisp charts and tables from the exact data below. Keep every slide scannable with a highlighted **Layman Takeaway** box so both technical graders and general audiences grasp every concept immediately. Do not add page footers or unnecessary watermarks.
 
@@ -14,7 +14,6 @@
 ---
 
 ## Slide 2: Real-World Problem & System Architecture
-- **Rubric Alignment:** Criterion 6 — Modular Architecture & Encapsulation (CO2 5%, CO3 5% / PO3)
 - **Real-World Anchor:** University exam scheduling across CSC/ITE subjects (`CSC102`–`CSC104`, `ITE10`–`ITE18`) requiring fast CRUD lookups, sorted seat queries, and zero-waste auditorium packing.
 - **Opaque Architecture (`include/engine.h`):**
   - `ExamEngine` is an **opaque handle** — drivers (`app/main.c`, `app/bench.c`) cannot mutate internal arrays or hash slots directly.
@@ -24,11 +23,10 @@
 ---
 
 ## Slide 3: Searching & Edge-Case Verification (`core/search.c`)
-- **Rubric Alignment:** Criterion 1 — Searching & Runtime Decision Framework (20 pts, CO2 / PO1, PO2)
 - **Implementations:**
   - **Linear Search:** $\Omega(1)$ best, $\Theta(n)$ avg, $\mathcal{O}(n)$ worst, $\mathcal{O}(1)$ space. Works on unsorted data.
   - **Lower-Bound Binary Search (Iterative & Recursive):** $T(n) = T(n/2) + \Theta(1) = \Theta(\log_2 n)$. Enforces `is_sorted_by_seats` precondition guard and deterministically returns the first duplicate.
-- **CO2 Iterative vs. Recursive Evidence (20,000 queries, $n = 2000$):**
+- **Iterative vs. Recursive Evidence (20,000 queries, $n = 2000$):**
   - Both average **11.78 comparisons/query**; Iterative runs in **1.3210 ms** ($\mathcal{O}(1)$ stack) vs. Recursive **1.3393 ms** ($\mathcal{O}(\log n)$ stack).
 - **Edge-Case Suite (`PASS`):** Empty pool, single hit/miss, unsorted binary guard (`-1`), duplicate parity, missing key.
 - **Layman Note:** *Linear search flips through every page one by one; Binary search opens a sorted book to the middle and discards half each time.*
@@ -36,7 +34,6 @@
 ---
 
 ## Slide 4: Automated Runtime Search Decision (`search_decide`)
-- **Rubric Alignment:** Criterion 1 (20 pts, CO2) & Criterion 5 (CO3)
 - **Calibrated Cost Model:**
   - Small-$n$ guard: $n \le 16 \implies$ `SEARCH_LINEAR`.
   - Unsorted batch crossover: $q \cdot \frac{n}{2}$ vs. $1.15\,n\log_2 n + q(\log_2 n + 1) \implies q^* \approx 25.5$ at $n = 2000$.
@@ -56,11 +53,10 @@
 ---
 
 ## Slide 5: Sorting Algorithms & Optimizations (`core/sort.c`)
-- **Rubric Alignment:** Criterion 2 — Sorting Implementations & Empirical Instrumentation (20 pts, CO2 / PO2)
 - **Five Instrumented Variants (Zero Memory Leaks):**
   1. **Insertion Sort:** $\Omega(n)$ sorted, $\Theta(n^2)$ random/reverse, $\mathcal{O}(1)$ space.
   2. **Recursive Ping-Pong Merge Sort:** $\Theta(n \log n)$ all cases, $\Theta(n)$ aux, zero per-level `memcpy`.
-  3. **Iterative Bottom-Up Merge Sort:** $\Theta(n \log n)$ all cases, $\mathcal{O}(1)$ call stack (CO2 iterative vs. recursive!).
+  3. **Iterative Bottom-Up Merge Sort:** $\Theta(n \log n)$ all cases, $\mathcal{O}(1)$ call stack (iterative vs. recursive comparison).
   4. **Floyd's Bottom-Up Heap Sort:** Hole-shifting + 1-cmp/level sink; cuts comparisons by **38.8%** vs standard Heap Sort, $\mathcal{O}(1)$ space.
   5. **Introsort Quick Sort:** Median-of-Three + insertion cutoff (`16`) + $2\lfloor\log_2 n\rfloor$ Heap Sort fallback ($\mathcal{O}(n \log n)$ worst-case guarantee).
 - **Layman Note:** *Insertion Sort is great for nearly-sorted hands of cards; Merge guarantees steady speed; Floyd Heap saves memory; Introsort gives Quick Sort's speed with a worst-case safety net.*
@@ -68,7 +64,6 @@
 ---
 
 ## Slide 6: Empirical Sorting Results ($n = 4000$, 3 Distributions)
-- **Rubric Alignment:** Criterion 2 (20 pts, CO2)
 - **Visual:** Grouped bar chart of `Time (ms)` across Random, Sorted, and Reverse inputs.
 
 | Algorithm | Random (Comps / ms) | Sorted (Comps / ms) | Reverse (Comps / ms) | Aux Bytes |
@@ -83,8 +78,7 @@
 
 ---
 
-## Slide 7: Sorting Growth-Curve Alignment (CO3 Proof)
-- **Rubric Alignment:** Criterion 5 — Asymptotic Derivations & Theoretical-Empirical Alignment (20 pts, CO3 / PO1)
+## Slide 7: Sorting Growth-Curve Alignment
 - **Visual:** Multi-$n$ scaling chart ($n = 1000, 2000, 4000, 8000$) showing constant `Measured / TheoryRef` ratios.
 - **Measured Ratios (Random Input):**
   - **Insertion** vs. $\frac{1}{4}n^2$: `1.010` $\to$ `1.015` $\to$ `1.008` $\to$ `1.011` (exact quadratic scaling!)
@@ -96,7 +90,6 @@
 ---
 
 ## Slide 8: Open-Addressing Hash Table Design (`core/hash.c`)
-- **Rubric Alignment:** Criterion 3 — Hashing & Load-Factor Evaluation (15 pts, CO2 / PO2)
 - **Engineering Optimizations:**
   - **Murmur3 32-bit Avalanche Hash** on `course_id` with power-of-two bitmasking `h & (m - 1)`.
   - **Compact 16-byte `HashSlot`** (`array_idx`, `course_id`, `state`) — **3.5x smaller** than duplicating the 36-byte `ExamSection`.
@@ -107,7 +100,6 @@
 ---
 
 ## Slide 9: Hash Load-Factor Sweep ($\alpha \in [0.25, 0.90]$)
-- **Rubric Alignment:** Criterion 3 (15 pts, CO2) & Criterion 5 (CO3)
 - **Visual:** Line chart of Average Miss Probes vs. $\alpha$ comparing **Linear Probing**, **Double Hashing**, and their theoretical curves ($m = 4096$).
 
 | Load Factor $\alpha$ | Linear Miss (Theory) | Double Miss (Theory) | Double Post-Del Miss | Chain Integrity |
@@ -123,7 +115,6 @@
 ---
 
 ## Slide 10: Room Allocation: Greedy vs. Divide-and-Conquer (`core/allocator.c`)
-- **Rubric Alignment:** Criterion 4 — Divide-and-Conquer vs. Greedy Comparative Analysis (15 pts, CO2 / PO1, PO2)
 - **Constrained Subproblem (0/1 Knapsack):** Pack whole exam sections in a timeslot into a room of capacity $C$ to minimize wasted seats, breaking ties by `priority_score`.
 - **In-Place Greedy Largest-Fit-First:** Sorts descending via in-place Heap Sort (`0` aux bytes), scans linearly in $\Theta(n \log n)$. Fast, but cannot backtrack (demo: `200 + 95 = 295/300`, wastes 5 seats).
 - **Optimized Meet-in-the-Middle DnC:**
@@ -134,7 +125,6 @@
 ---
 
 ## Slide 11: Greedy vs. DnC Benchmark ($C = 500$, $n = 8 \dots 28$)
-- **Rubric Alignment:** Criterion 4 (15 pts, CO2)
 - **Visual:** Dual comparison chart — Wasted Seats (Greedy vs. DnC) and Comparisons across $n = 8, 12, 16, 20, 24, 28$.
 
 | $n$ | Greedy Used/Waste | Greedy Comps | Greedy Time | DnC Used/Waste | DnC Comps | DnC Aux (B) | DnC Time |
@@ -149,14 +139,12 @@
 
 ---
 
-## Slide 12: Master Complexity Summary (CO3)
-- **Rubric Alignment:** Criterion 5 (20 pts, CO3 / PO1)
+## Slide 12: Master Complexity Summary
 - **Complete $\Omega / \Theta / \mathcal{O}$ / Space table** covering all 12 operations (Search, Sort, Hash, Allocator) directly reconciling theoretical bounds with our empirical benchmarks.
 
 ---
 
 ## Slide 13: Interactive Application & Live Demo Plan (`app/main.c`)
-- **Rubric Alignment:** Criterion 6 — Live Demo & Defense (10 pts, CO2/CO3 / PO3)
 - **User-Friendly Console Features:**
   - Full **CRUD** (`Add Manual / Random CSC-ITE Generator`, `View All`, `Find by ID`, `Update`, `Remove`).
   - **Aligned Tables & Detail Cards** with clean default UX (`Dev Metrics: OFF`).
