@@ -101,8 +101,13 @@ static void bench_sorting(size_t n) {
 
     for (size_t d = 0; d < 3; d++) {
         for (size_t a = 0; a < 5; a++) {
-            // Repeat fast O(n log n) sorts to resolve sub-millisecond clock() ticks cleanly.
-            size_t trials = (algos[a] == SORT_INSERTION && dists[d] != DIST_SORTED) ? 3 : 20;
+            // Repeat fast O(n log n) sorts to resolve sub-millisecond timings cleanly.
+            size_t trials;
+            if (algos[a] == SORT_INSERTION && dists[d] != DIST_SORTED) {
+                trials = (n >= 8000) ? 1 : ((n >= 4000) ? 2 : 5);
+            } else {
+                trials = (n >= 8000) ? 10 : 20;
+            }
             CmpCtx last_ctx;
             memset(&last_ctx, 0, sizeof(last_ctx));
             bool ok = true;
@@ -133,18 +138,23 @@ static void bench_sorting(size_t n) {
 
 // Algorithm: Multi-n growth-curve sweep reconciling measured operation counts against theoretical n^2 and n*log2(n) curves.
 static void bench_sorting_growth_curves(void) {
-    const size_t sizes[] = {1000, 2000, 4000, 8000};
+    const size_t sizes[] = {500, 1000, 2000, 4000, 8000, 16000};
     const char* algo_names[] = {"Insertion", "MergeRec", "MergeIter", "HeapFloyd", "QuickIntro"};
     const SortAlgo algos[] = {SORT_INSERTION, SORT_MERGE, SORT_MERGE_ITER, SORT_HEAP, SORT_QUICK};
 
-    printf("=== Sorting Growth-Curve Alignment (Random Input: Measured vs. Theoretical) ===\n");
+    printf("=== Sorting Growth-Curve Alignment (Random Input: n = 500..16,000) ===\n");
     printf("%-11s %-6s %12s %12s %12s %10s\n",
            "Algorithm", "n", "Comparisons", "TheoryRef", "Ratio", "Time(ms)");
 
     for (size_t a = 0; a < 5; a++) {
         for (size_t s = 0; s < sizeof(sizes) / sizeof(sizes[0]); s++) {
             size_t n = sizes[s];
-            size_t trials = (algos[a] == SORT_INSERTION && n >= 4000) ? 2 : 10;
+            size_t trials;
+            if (algos[a] == SORT_INSERTION) {
+                trials = (n >= 16000) ? 1 : ((n >= 4000) ? 2 : 5);
+            } else {
+                trials = (n >= 16000) ? 5 : 10;
+            }
             double total_ms = 0.0;
             CmpCtx last_ctx;
             memset(&last_ctx, 0, sizeof(last_ctx));
@@ -172,9 +182,8 @@ static void bench_sorting_growth_curves(void) {
     printf("\n");
 }
 
-// Algorithm: Verifies all search edge cases, compares iterative vs. recursive binary search, and sweeps unsorted break-even query counts.
-static void bench_search_breakeven(size_t n) {
-    // 1. Automated Edge-Case Verification
+// Algorithm: Automated verification suite for all search edge cases (empty, single, unsorted guard, duplicates, missing).
+static void bench_search_edge_cases(void) {
     bool edge_ok = true;
     ExamEngine* e = engine_create(16);
     if (engine_search_linear(e, 100, 0, NULL) != -1) edge_ok = false;
@@ -200,10 +209,15 @@ static void bench_search_breakeven(size_t n) {
     if (dup_lin != 1 || dup_bin != 1 || dup_rec != 1) edge_ok = false;
     engine_destroy(e);
 
-    printf("=== Search Edge-Case Verification & Iterative vs. Recursive Binary (n = %zu) ===\n", n);
-    printf("Edge-Case Suite (empty/single/unsorted-guard/duplicate/missing): %s\n", edge_ok ? "PASS" : "FAIL");
+    printf("=== Search Edge-Case Verification Suite ===\n");
+    printf("Edge-Case Suite (empty/single/unsorted-guard/duplicate/missing): %s\n\n", edge_ok ? "PASS" : "FAIL");
+}
 
-    // 2. Iterative vs. Recursive Binary Search (20,000 queries on sorted n)
+// Algorithm: Compares iterative vs. recursive binary search and sweeps unsorted break-even query counts for a given n.
+static void bench_search_breakeven(size_t n) {
+    printf("=== Search Benchmark: Iterative vs. Recursive Binary & Break-Even (n = %zu) ===\n", n);
+
+    // 1. Iterative vs. Recursive Binary Search (20,000 queries on sorted n)
     ExamEngine* sorted_eng = engine_create(n * 2);
     populate_sections(sorted_eng, n, DIST_RANDOM);
     engine_sort_sections(sorted_eng, SORT_QUICK, NULL);
@@ -227,15 +241,17 @@ static void bench_search_breakeven(size_t n) {
         rec_comps += c.comparisons;
     }
     double rec_ms = now_ms() - t0;
-    printf("Binary Search (%zu queries): Iterative avg_comps=%.2f time=%.4f ms | Recursive avg_comps=%.2f time=%.4f ms\n\n",
+    printf("Binary Search (%zu queries): Iterative avg_comps=%.2f time=%.4f ms | Recursive avg_comps=%.2f time=%.4f ms\n",
            q_bench, (double)iter_comps / (double)q_bench, iter_ms,
            (double)rec_comps / (double)q_bench, rec_ms);
     engine_destroy(sorted_eng);
 
-    // 3. Unsorted Batch Break-Even Sweep (averaged over trials for exact sub-millisecond timing)
+    // 2. Unsorted Batch Break-Even Sweep (averaged over trials for exact sub-millisecond timing)
     const size_t query_counts[] = {1, 5, 10, 20, 25, 30, 40, 80, 160};
-    const size_t bench_trials = 50;
-    printf("=== Search Break-Even Benchmark (Unsorted n = %zu, %zu-trial avg) ===\n", n, bench_trials);
+    const size_t bench_trials = (n >= 8000) ? 15 : ((n >= 4000) ? 25 : 50);
+    double log2_n = bench_log2(n);
+    double q_star = (1.15 * (double)n * log2_n) / ((double)n * 0.5 - (log2_n + 1.0));
+    printf("Unsorted Batch Break-Even (n = %zu, theory q* = %.1f, %zu-trial avg):\n", n, q_star, bench_trials);
     printf("%-8s %-10s %14s %14s %11s %12s\n",
            "Queries", "Decided", "LinearComps", "AdaptiveComps", "Linear(ms)", "Adaptive(ms)");
 
@@ -289,12 +305,11 @@ static void bench_search_breakeven(size_t n) {
     printf("\n");
 }
 
-// Algorithm: Comparative hash-table load-factor sweep comparing Linear Probing vs. Double Hashing across alpha in [0.25, 0.90].
-static void bench_hash_strategy(ProbeStrategy strategy, const char* label) {
-    const size_t table_cap = 4096;
+// Algorithm: Comparative hash-table load-factor sweep comparing Linear Probing vs. Double Hashing across alpha in [0.25, 0.90] for a given table capacity.
+static void bench_hash_strategy(ProbeStrategy strategy, const char* label, size_t table_cap) {
     const double alphas[] = {0.25, 0.40, 0.55, 0.70, 0.80, 0.90};
 
-    printf("=== Hash Load-Factor Sweep: %s (Table Size = %zu) ===\n", label, table_cap);
+    printf("=== Hash Load-Factor Sweep: %s (Table Size m = %zu) ===\n", label, table_cap);
     printf("%-7s %-7s %9s %9s %10s %10s %11s %-9s\n",
            "TargetA", "ActualA", "InsProbes", "HitProbes", "MissProbes", "TheoryMiss", "PostDelMiss", "PostDelOK");
 
@@ -376,10 +391,10 @@ static void bench_hash_strategy(ProbeStrategy strategy, const char* label) {
 
 // Algorithm: Comparative benchmark evaluating Greedy vs. O(2^(n/2)) Meet-in-the-Middle DnC optimality, memory, and runtime across n.
 static void bench_room_allocator(void) {
-    const size_t sizes[] = {8, 12, 16, 20, 24, 28};
+    const size_t sizes[] = {8, 12, 16, 20, 24, 28, 32};
     const uint32_t room_cap = 500;
 
-    printf("=== Room Allocation Benchmark: Greedy vs. Optimized MitM DnC (Capacity = %u) ===\n", room_cap);
+    printf("=== Room Allocation Benchmark: Greedy vs. Optimized MitM DnC (Capacity = %u, n = 8..32) ===\n", room_cap);
     printf("%-4s | %-15s %9s %9s %9s | %-15s %9s %9s %9s\n",
            "n", "Greedy Used/W", "G_Comps", "G_AuxB", "G_Time",
            "DnC Used/W", "D_Comps", "D_AuxB", "D_Time");
@@ -402,7 +417,7 @@ static void bench_room_allocator(void) {
 
         RoomPlan g_plan, d_plan;
         CmpCtx g_ctx, d_ctx;
-        const size_t trials = 50;
+        const size_t trials = (n >= 28) ? 15 : 50;
         double g_total_ms = 0.0;
         for (size_t t = 0; t < trials; t++) {
             engine_allocate_room_greedy(eng, 1, room_cap, false, &g_plan, &g_ctx);
@@ -430,13 +445,27 @@ static void bench_room_allocator(void) {
     printf("\n");
 }
 
-// Algorithm: Top-level benchmark runner executing all four rubric empirical evaluation suites and CO3 growth curves.
+// Algorithm: Top-level benchmark runner executing all four rubric empirical evaluation suites across multiple n variants.
 int main(void) {
-    bench_sorting(4000);
+    const size_t sort_sizes[] = {1000, 2000, 4000, 8000};
+    for (size_t i = 0; i < sizeof(sort_sizes) / sizeof(sort_sizes[0]); i++) {
+        bench_sorting(sort_sizes[i]);
+    }
+
     bench_sorting_growth_curves();
-    bench_search_breakeven(2000);
-    bench_hash_strategy(PROBE_LINEAR, "Linear Probing");
-    bench_hash_strategy(PROBE_DOUBLE, "Double Hashing");
+
+    bench_search_edge_cases();
+    const size_t search_sizes[] = {1000, 2000, 4000, 8000};
+    for (size_t i = 0; i < sizeof(search_sizes) / sizeof(search_sizes[0]); i++) {
+        bench_search_breakeven(search_sizes[i]);
+    }
+
+    const size_t hash_caps[] = {2048, 4096, 8192};
+    for (size_t i = 0; i < sizeof(hash_caps) / sizeof(hash_caps[0]); i++) {
+        bench_hash_strategy(PROBE_LINEAR, "Linear Probing", hash_caps[i]);
+        bench_hash_strategy(PROBE_DOUBLE, "Double Hashing", hash_caps[i]);
+    }
+
     bench_room_allocator();
     return 0;
 }
