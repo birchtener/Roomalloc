@@ -19,6 +19,7 @@ ExamEngine* engine_create(size_t initial_capacity) {
     eng->capacity = cap;
     eng->is_sorted_by_seats = true;
     eng->auto_rehash = true;
+    eng->probe_strategy = PROBE_DOUBLE;
     if (!ht_init(eng, cap)) {
         free(eng->sections);
         free(eng);
@@ -35,17 +36,11 @@ void engine_destroy(ExamEngine* eng) {
     free(eng);
 }
 
-// Algorithm: Amortized O(1) insertion using duplicate check via hash lookup, geometric 2x array doubling, hash insertion, and array append.
+// Algorithm: Amortized O(1) single-pass insertion using geometric 2x array doubling, hash duplicate-check+insert, and sorted-tail preservation.
 bool engine_add_section(ExamEngine* eng, ExamSection sec, CmpCtx* ctx) {
     ctx_reset(ctx);
     if (!eng) return false;
-    clock_t start = clock();
-
-    // Reject duplicate keys before growing the backing array
-    if (ht_find_slot(eng, sec.course_id, NULL) >= 0) {
-        if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
-        return false;
-    }
+    HighResTimer start = timer_start();
 
     if (eng->count == eng->capacity) {
         size_t new_cap = eng->capacity * 2;
@@ -59,16 +54,45 @@ bool engine_add_section(ExamEngine* eng, ExamSection sec, CmpCtx* ctx) {
     }
 
     size_t idx = eng->count;
-    if (!ht_insert(eng, sec, idx, ctx)) {
+    if (!ht_insert(eng, sec.course_id, idx, ctx)) {
         if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
         return false;
     }
 
     eng->sections[idx] = sec;
     eng->count++;
-    if (eng->count > 1) {
+    if (idx > 0 && eng->is_sorted_by_seats &&
+        cmp_section_seats(&eng->sections[idx - 1], &sec, NULL) > 0) {
         eng->is_sorted_by_seats = false;
     }
+    if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
+    return true;
+}
+
+// Algorithm: Average O(1) in-place update locating the section via hash lookup and preserving/invalidating the sorted invariant.
+bool engine_update_section(ExamEngine* eng, ExamSection sec, CmpCtx* ctx) {
+    ctx_reset(ctx);
+    if (!eng || eng->count == 0) return false;
+    HighResTimer start = timer_start();
+
+    size_t slot_idx = ht_find_slot(eng, sec.course_id, ctx);
+    if (slot_idx == HT_SLOT_NONE) {
+        if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
+        return false;
+    }
+
+    size_t idx = eng->hash_table[slot_idx].array_idx;
+    uint16_t old_seats = eng->sections[idx].seat_count;
+    eng->sections[idx] = sec;
+
+    if (eng->is_sorted_by_seats && sec.seat_count != old_seats) {
+        bool left_ok = (idx == 0) || (cmp_section_seats(&eng->sections[idx - 1], &eng->sections[idx], NULL) <= 0);
+        bool right_ok = (idx + 1 >= eng->count) || (cmp_section_seats(&eng->sections[idx], &eng->sections[idx + 1], NULL) <= 0);
+        if (!left_ok || !right_ok) {
+            eng->is_sorted_by_seats = false;
+        }
+    }
+
     if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
     return true;
 }
@@ -77,7 +101,7 @@ bool engine_add_section(ExamEngine* eng, ExamSection sec, CmpCtx* ctx) {
 bool engine_remove_section(ExamEngine* eng, uint32_t course_id, CmpCtx* ctx) {
     ctx_reset(ctx);
     if (!eng || eng->count == 0) return false;
-    clock_t start = clock();
+    HighResTimer start = timer_start();
 
     size_t removed_idx = 0;
     if (!ht_remove(eng, course_id, &removed_idx, ctx)) {
@@ -105,7 +129,7 @@ bool engine_remove_section(ExamEngine* eng, uint32_t course_id, CmpCtx* ctx) {
 size_t engine_load_csv(ExamEngine* eng, const char* filepath, CmpCtx* ctx) {
     ctx_reset(ctx);
     if (!eng || !filepath) return 0;
-    clock_t start = clock();
+    HighResTimer start = timer_start();
 
     FILE* fp = fopen(filepath, "r");
     if (!fp) return 0;
@@ -146,6 +170,35 @@ size_t engine_load_csv(ExamEngine* eng, const char* filepath, CmpCtx* ctx) {
     fclose(fp);
     if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
     return loaded;
+}
+
+// Algorithm: Linear O(n) CSV serializer writing the standard header and all stored ExamSection records to filepath.
+size_t engine_save_csv(const ExamEngine* eng, const char* filepath, CmpCtx* ctx) {
+    ctx_reset(ctx);
+    if (!eng || !filepath) return 0;
+    HighResTimer start = timer_start();
+
+    FILE* fp = fopen(filepath, "w");
+    if (!fp) {
+        if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
+        return 0;
+    }
+
+    fprintf(fp, "course_id,course_code,seat_count,priority_score,timeslot_id,proctors_req\n");
+    size_t written = 0;
+    for (size_t i = 0; i < eng->count; i++) {
+        const ExamSection* s = &eng->sections[i];
+        if (fprintf(fp, "%u,%s,%u,%u,%u,%u\n",
+                    s->course_id, s->course_code,
+                    (unsigned)s->seat_count, (unsigned)s->priority_score,
+                    (unsigned)s->timeslot_id, (unsigned)s->proctors_req) > 0) {
+            written++;
+        }
+    }
+
+    fclose(fp);
+    if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
+    return written;
 }
 
 // Algorithm: Constant-time O(1) accessor returning the current number of stored sections.

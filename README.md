@@ -5,10 +5,12 @@ EXAM SECTION & ROOM ASSIGNMENT ENGINE (ITE 14 COURSE PROJECT)
 -----------
 This project implements a modular C11 scheduling engine for university exam
 sections and room capacity planning. It demonstrates Searching (Linear vs.
-Binary with automated break-even dispatch), Sorting (Insertion, Merge, Heap,
-and Quick Sort), Open-Addressing Hashing (linear probing with tombstones and
-load-factor sweeps), and Room Allocation (0/1 Knapsack solved via Greedy
-Largest-Fit-First vs. exact Meet-in-the-Middle Divide-and-Conquer).
+Iterative & Recursive Binary with calibrated break-even dispatch), Sorting
+(Insertion, Recursive & Iterative Ping-Pong Merge, Floyd's Bottom-Up Heap,
+and Introsort Quick Sort), Open-Addressing Hashing (Linear Probing vs. Double
+Hashing with compact 16-byte slots, tombstones, and load-factor sweeps), and
+Room Allocation (0/1 Knapsack solved via in-place Greedy Largest-Fit-First vs.
+exact O(2^(n/2)) Meet-in-the-Middle Divide-and-Conquer with dominance pruning).
 
 Repository Layout:
   include/engine.h    - Public opaque API boundary and shared types
@@ -85,14 +87,16 @@ SubsetState (internal to core/allocator.c):
 
 Asymptotic Summary:
   - Linear Search:          Best Omega(1) | Avg Theta(n)       | Worst O(n)
-  - Binary Search (sorted): Best Omega(1) | Avg Theta(log n)   | Worst O(log n)
-  - Insertion Sort:         Best Omega(n) | Avg Theta(n^2)     | Worst O(n^2)
-  - Merge Sort:             Best Omega(n log n) | Avg/Worst Theta(n log n), O(n) aux
-  - Heap Sort:              Best/Avg/Worst Theta(n log n), O(1) aux
-  - Quick Sort (med-of-3):  Best/Avg Theta(n log n) | Worst O(n^2), O(log n) stack
-  - Hash Insert/Find/Del:   Avg O(1 / (1 - alpha)) | Worst O(m)
-  - Greedy RoomPlan:        Theta(n log n) time, O(n) aux
-  - DnC RoomPlan (MitM):    O(n * 2^(n/2)) time, O(2^(n/2)) aux (capped at 32)
+  - Binary Search (Iter):   Best Omega(1) | Avg/Worst Theta(log n), O(1) space
+  - Binary Search (Rec):    Best Omega(1) | Avg/Worst Theta(log n), O(log n) stack
+  - Insertion Sort:         Best Omega(n) | Avg/Worst Theta(n^2), O(1) aux
+  - Merge Sort (Rec/Iter):  Best/Avg/Worst Theta(n log n), O(n) aux (O(log n) vs O(1) stack)
+  - Heap Sort (Floyd):      Best/Avg/Worst Theta(n log n), O(1) aux (~n log2 n comps)
+  - Quick Sort (Introsort): Best/Avg/Worst Theta(n log n), O(log n) stack (Heap fallback)
+  - Hash (Linear Probing):  Avg Miss 0.5*(1 + 1/(1-alpha)^2)   | Worst O(m)
+  - Hash (Double Hashing):  Avg Miss 1/(1-alpha)               | Worst O(m)
+  - Greedy RoomPlan:        Theta(n log n) time, O(1) sort aux
+  - DnC RoomPlan (MitM):    O(min(2^(n/2), n*C)) time, O(min(2^(n/2), C)) aux (capped at 32)
 
 
 4. HOW TO BUILD AND RUN

@@ -14,6 +14,7 @@ typedef struct RoomPlan RoomPlan;
 typedef enum {
     SORT_INSERTION,
     SORT_MERGE,
+    SORT_MERGE_ITER,
     SORT_HEAP,
     SORT_QUICK
 } SortAlgo;
@@ -22,6 +23,11 @@ typedef enum {
     SEARCH_LINEAR,
     SEARCH_BINARY
 } SearchMode;
+
+typedef enum {
+    PROBE_LINEAR,
+    PROBE_DOUBLE
+} ProbeStrategy;
 
 typedef struct {
     uint64_t comparisons;
@@ -53,8 +59,10 @@ struct RoomPlan {
 ExamEngine* engine_create(size_t initial_capacity);
 void engine_destroy(ExamEngine* eng);
 bool engine_add_section(ExamEngine* eng, ExamSection sec, CmpCtx* ctx);
+bool engine_update_section(ExamEngine* eng, ExamSection sec, CmpCtx* ctx);
 bool engine_remove_section(ExamEngine* eng, uint32_t course_id, CmpCtx* ctx);
 size_t engine_load_csv(ExamEngine* eng, const char* filepath, CmpCtx* ctx);
+size_t engine_save_csv(const ExamEngine* eng, const char* filepath, CmpCtx* ctx);
 size_t engine_section_count(const ExamEngine* eng);
 bool engine_is_sorted(const ExamEngine* eng);
 const ExamSection* engine_get_sections(const ExamEngine* eng);
@@ -66,6 +74,7 @@ void engine_sort_sections(ExamEngine* eng, SortAlgo algo, CmpCtx* ctx);
 SearchMode search_decide(size_t n, size_t query_count, bool is_sorted);
 int engine_search_linear(const ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx);
 int engine_search_binary(const ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx);
+int engine_search_binary_recursive(const ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx);
 int engine_find_section_by_seats(ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx);
 size_t engine_find_sections_batch(ExamEngine* eng, const uint16_t* targets, size_t query_count,
                                   uint16_t tolerance, int* out_indices, CmpCtx* ctx);
@@ -74,6 +83,8 @@ size_t engine_find_sections_batch(ExamEngine* eng, const uint16_t* targets, size
 bool engine_lookup_course(const ExamEngine* eng, uint32_t course_id, ExamSection* out_sec, CmpCtx* ctx);
 double engine_load_factor(const ExamEngine* eng);
 void engine_set_auto_rehash(ExamEngine* eng, bool enabled);
+void engine_set_probe_strategy(ExamEngine* eng, ProbeStrategy strategy);
+ProbeStrategy engine_get_probe_strategy(const ExamEngine* eng);
 
 // Room Assignment 0/1 Knapsack: Greedy vs. Divide-and-Conquer (core/allocator.c)
 bool engine_allocate_room_greedy(ExamEngine* eng, uint8_t timeslot_id, uint32_t room_capacity,

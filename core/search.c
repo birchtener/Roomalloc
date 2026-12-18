@@ -1,16 +1,6 @@
 #include "internal.h"
 
-// Algorithm: Computes floor(log2(n)) via iterative right shifts in O(log n) time.
-static uint64_t ilog2_floor(size_t n) {
-    uint64_t lg = 0;
-    while (n > 1) {
-        n >>= 1;
-        lg++;
-    }
-    return (lg == 0) ? 1 : lg;
-}
-
-// Algorithm: Constant-time O(log n) cost-model decision rule comparing linear batch cost q*(n/2) against sort+binary cost n*log2(n) + q*log2(n).
+// Algorithm: Calibrated O(log n) runtime decision rule comparing linear batch cost q*(n/2) against Introsort + q binary searches (1.15*n*log2(n) + q*(log2(n)+1)).
 SearchMode search_decide(size_t n, size_t query_count, bool is_sorted) {
     if (n <= 16 || query_count == 0) {
         return SEARCH_LINEAR;
@@ -19,9 +9,9 @@ SearchMode search_decide(size_t n, size_t query_count, bool is_sorted) {
         return SEARCH_BINARY;
     }
 
-    uint64_t log_n = ilog2_floor(n);
-    uint64_t linear_est = (uint64_t)query_count * ((uint64_t)n / 2U);
-    uint64_t sort_and_bin_est = (uint64_t)n * log_n + (uint64_t)query_count * log_n;
+    double log_n = fast_log2(n);
+    double linear_est = (double)query_count * ((double)n * 0.5);
+    double sort_and_bin_est = 1.15 * (double)n * log_n + (double)query_count * (log_n + 1.0);
     return (sort_and_bin_est < linear_est) ? SEARCH_BINARY : SEARCH_LINEAR;
 }
 
@@ -40,7 +30,7 @@ static int linear_search_internal(const ExamEngine* eng, uint16_t target_seats, 
     return -1;
 }
 
-// Algorithm: Lower-bound Binary Search on a sorted array locating the first index >= lo_seat and checking <= hi_seat; O(log n) worst, Omega(1) single-element.
+// Algorithm: Iterative lower-bound Binary Search locating the first index >= lo_seat and checking <= hi_seat; O(log n) worst, O(1) space.
 static int binary_search_internal(const ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx) {
     uint32_t lo_seat = (target_seats > tolerance) ? (uint32_t)(target_seats - tolerance) : 0U;
     uint32_t hi_seat = (uint32_t)target_seats + (uint32_t)tolerance;
@@ -66,22 +56,56 @@ static int binary_search_internal(const ExamEngine* eng, uint16_t target_seats, 
     return -1;
 }
 
+// Algorithm: Recursive lower-bound helper solving T(n) = T(n/2) + O(1) = O(log n) time with O(log n) call-stack space.
+static size_t lower_bound_rec(const ExamSection* sections, size_t lo, size_t hi, uint32_t lo_seat, CmpCtx* ctx) {
+    if (lo >= hi) {
+        return lo;
+    }
+    size_t mid = lo + (hi - lo) / 2;
+    if (ctx) ctx->comparisons++;
+    if (sections[mid].seat_count < lo_seat) {
+        return lower_bound_rec(sections, mid + 1, hi, lo_seat, ctx);
+    }
+    return lower_bound_rec(sections, lo, mid, lo_seat, ctx);
+}
+
 // Algorithm: Public instrumented Linear Search handling empty, single, duplicate, and missing-key edge cases in O(n) worst-case time.
 int engine_search_linear(const ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx) {
     ctx_reset(ctx);
     if (!eng || eng->count == 0) return -1;
-    clock_t start = clock();
+    HighResTimer start = timer_start();
     int idx = linear_search_internal(eng, target_seats, tolerance, ctx);
     if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
     return idx;
 }
 
-// Algorithm: Public instrumented Binary Search enforcing the sorted precondition guard before lower-bound O(log n) search.
+// Algorithm: Public instrumented Iterative Binary Search enforcing the sorted precondition guard in O(log n) time and O(1) space.
 int engine_search_binary(const ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx) {
     ctx_reset(ctx);
     if (!eng || eng->count == 0 || !eng->is_sorted_by_seats) return -1;
-    clock_t start = clock();
+    HighResTimer start = timer_start();
     int idx = binary_search_internal(eng, target_seats, tolerance, ctx);
+    if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
+    return idx;
+}
+
+// Algorithm: Public instrumented Recursive Binary Search enforcing the sorted precondition guard in O(log n) time and O(log n) stack space.
+int engine_search_binary_recursive(const ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx) {
+    ctx_reset(ctx);
+    if (!eng || eng->count == 0 || !eng->is_sorted_by_seats) return -1;
+    HighResTimer start = timer_start();
+
+    uint32_t lo_seat = (target_seats > tolerance) ? (uint32_t)(target_seats - tolerance) : 0U;
+    uint32_t hi_seat = (uint32_t)target_seats + (uint32_t)tolerance;
+    size_t lo = lower_bound_rec(eng->sections, 0, eng->count, lo_seat, ctx);
+    int idx = -1;
+    if (lo < eng->count) {
+        if (ctx) ctx->comparisons++;
+        if (eng->sections[lo].seat_count <= hi_seat) {
+            idx = (int)lo;
+        }
+    }
+
     if (ctx) ctx->elapsed_ms = elapsed_ms_since(start);
     return idx;
 }
@@ -90,7 +114,7 @@ int engine_search_binary(const ExamEngine* eng, uint16_t target_seats, uint16_t 
 int engine_find_section_by_seats(ExamEngine* eng, uint16_t target_seats, uint16_t tolerance, CmpCtx* ctx) {
     ctx_reset(ctx);
     if (!eng || eng->count == 0) return -1;
-    clock_t start = clock();
+    HighResTimer start = timer_start();
 
     SearchMode mode = search_decide(eng->count, 1, eng->is_sorted_by_seats);
     int idx = (mode == SEARCH_BINARY && eng->is_sorted_by_seats)
@@ -101,13 +125,13 @@ int engine_find_section_by_seats(ExamEngine* eng, uint16_t target_seats, uint16_
     return idx;
 }
 
-// Algorithm: Adaptive batch search using search_decide to choose either q Linear Searches O(q*n) or Quick Sort + q Binary Searches O((n + q) log n).
+// Algorithm: Adaptive batch search using search_decide to choose either q Linear Searches O(q*n) or Introsort + q Binary Searches O((n + q) log n).
 size_t engine_find_sections_batch(ExamEngine* eng, const uint16_t* targets, size_t query_count,
                                   uint16_t tolerance, int* out_indices, CmpCtx* ctx) {
     ctx_reset(ctx);
     if (!eng || !targets || query_count == 0) return 0;
 
-    clock_t start = clock();
+    HighResTimer start = timer_start();
     if (eng->count == 0) {
         if (out_indices) {
             for (size_t q = 0; q < query_count; q++) {
